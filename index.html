@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Zama — Confidential Snake</title>
+  <style>
+    :root{
+      --bg1:#0b1020; /* deep space */
+      --bg2:#071028; /* darker */
+      --accent:#7CE7C7; /* mint */
+      --accent2:#6AA8FF; /* blue */
+      --muted:#9aa7bc;
+      --panel: rgba(255,255,255,0.03);
+      font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+    html,body{height:100%;margin:0;background:linear-gradient(135deg,var(--bg1),var(--bg2));color:white}
+    .wrap{display:flex;gap:20px;max-width:1100px;margin:32px auto;padding:20px}
+    .game-card{flex:1;background:var(--panel);border-radius:12px;padding:18px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+    .logo{width:56px;height:56px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:700;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#042233}
+    h1{font-size:18px;margin:0}
+    .meta{color:var(--muted);font-size:12px}
+    canvas{display:block;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:10px;border:1px solid rgba(255,255,255,0.03)}
+    .controls{display:flex;align-items:center;gap:12px;margin-top:12px}
+    button{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 12px;border-radius:8px;color:var(--muted);cursor:pointer}
+    .panel{width:300px;flex:0 0 300px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:18px;border-radius:12px}
+    .stat{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed rgba(255,255,255,0.02)}
+    .hint{font-size:13px;color:var(--muted);margin-top:12px}
+    .badge{display:inline-block;padding:6px 8px;border-radius:999px;background:rgba(0,0,0,0.25);font-size:12px}
+    footer{font-size:12px;color:var(--muted);margin-top:12px}
+    .zama-token{font-weight:700;color:var(--accent)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="game-card">
+      <header>
+        <div class="logo">Z</div>
+        <div>
+          <h1>Zama — Confidential Snake</h1>
+          <div class="meta">A themed snake game inspired by Zama (FHE & confidential smart contracts)</div>
+        </div>
+      </header>
+
+      <canvas id="game" width="640" height="480"></canvas>
+
+      <div class="controls">
+        <button id="startBtn">Start / Restart</button>
+        <button id="pauseBtn">Pause</button>
+        <div class="hint">Use arrow keys or WASD. Eat tokens to grow. Avoid collisions.</div>
+      </div>
+
+      <footer>
+        <div class="hint">Theme notes: tokens = encrypted assets, relayers = obstacles, bootstraps = speed boosts.</div>
+      </footer>
+    </div>
+
+    <aside class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div class="badge">Confidential Theme</div>
+          <div style="font-size:16px;font-weight:700;margin-top:8px">Game Dashboard</div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:12px;color:var(--muted)">High Score</div>
+          <div id="highScore" style="font-size:20px;font-weight:700;color:var(--accent)">0</div>
+        </div>
+      </div>
+
+      <div class="stat"><div>Score</div><div id="score">0</div></div>
+      <div class="stat"><div>Speed</div><div id="speed">1</div></div>
+      <div class="stat"><div>Length</div><div id="length">1</div></div>
+
+      <div style="margin-top:12px">
+        <div style="font-size:13px;font-weight:700">Theme lore</div>
+        <div class="hint">Zama's mission is to be the confidentiality layer of blockchains — this small arcade pays homage through branded tokens and relayer obstacles.</div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label for="difficulty">Difficulty</label>
+        <select id="difficulty" style="width:100%;margin-top:6px;padding:8px;border-radius:8px;background:transparent;color:var(--muted)">
+          <option value="1">Easy</option>
+          <option value="1.3">Normal</option>
+          <option value="1.6">Hard</option>
+          <option value="2">Insane</option>
+        </select>
+      </div>
+
+      <div style="margin-top:12px">
+        <button id="shareBtn">Copy Embed Code</button>
+        <div class="hint" style="margin-top:8px">Embed this file (save as index.html) into your gaming site to showcase a Zama-themed mini-game.</div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    // Snake game with Zama theme
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const tile = 20;
+    const cols = Math.floor(canvas.width / tile);
+    const rows = Math.floor(canvas.height / tile);
+
+    let snake = [{x: Math.floor(cols/2), y: Math.floor(rows/2)}];
+    let dir = {x:1,y:0};
+    let food = null;
+    let obstacles = [];
+    let speed = 6; // ticks per second
+    let tickInterval = null;
+    let score = 0;
+    let highScore = parseInt(localStorage.getItem('zamaSnakeHigh')||'0');
+    document.getElementById('highScore').innerText = highScore;
+
+    function placeFood(){
+      while(true){
+        const fx = Math.floor(Math.random()*cols);
+        const fy = Math.floor(Math.random()*rows);
+        if(!snake.some(s=>s.x===fx && s.y===fy) && !obstacles.some(o=>o.x===fx && o.y===fy)){
+          food = {x:fx,y:fy, kind: Math.random()<0.12? 'bootstrap' : 'token'}; // bootstrap = speed boost
+          break;
+        }
+      }
+    }
+
+    function placeObstacles(count=6){
+      obstacles = [];
+      for(let i=0;i<count;i++){
+        while(true){
+          const ox = Math.floor(Math.random()*cols);
+          const oy = Math.floor(Math.random()*rows);
+          if(!snake.some(s=>s.x===ox && s.y===oy) && (!food || food.x!==ox || food.y!==oy)){
+            obstacles.push({x:ox,y:oy});
+            break;
+          }
+        }
+      }
+    }
+
+    function draw(){
+      // background
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+
+      // grid subtle
+      ctx.lineWidth = 0.4;
+      ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+      for(let i=0;i<=cols;i++){ ctx.beginPath(); ctx.moveTo(i*tile,0); ctx.lineTo(i*tile,canvas.height); ctx.stroke(); }
+      for(let j=0;j<=rows;j++){ ctx.beginPath(); ctx.moveTo(0,j*tile); ctx.lineTo(canvas.width,j*tile); ctx.stroke(); }
+
+      // obstacles (privacy relayers)
+      for(const o of obstacles){
+        ctx.fillStyle = 'rgba(106,168,255,0.12)';
+        roundRect(ctx, o.x*tile+2, o.y*tile+2, tile-4, tile-4, 6, true, false);
+        ctx.fillStyle='rgba(106,168,255,0.3)';
+        ctx.fillText('R', o.x*tile + tile/2 -3, o.y*tile + tile/2 +4);
+      }
+
+      // food
+      if(food){
+        if(food.kind==='bootstrap'){
+          ctx.fillStyle = '#FFD66B';
+          roundRect(ctx, food.x*tile+3, food.y*tile+3, tile-6, tile-6, 6, true, false);
+          ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillText('B', food.x*tile + tile/2 -4, food.y*tile + tile/2 +4);
+        } else {
+          ctx.fillStyle = 'rgba(124,231,199,0.95)';
+          roundRect(ctx, food.x*tile+3, food.y*tile+3, tile-6, tile-6, 6, true, false);
+          ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillText('$', food.x*tile + tile/2 -4, food.y*tile + tile/2 +4);
+        }
+      }
+
+      // snake
+      for(let i=0;i<snake.length;i++){
+        const s = snake[i];
+        ctx.fillStyle = i===0 ? 'rgba(122,200,255,0.98)' : 'rgba(124,231,199,0.85)';
+        roundRect(ctx, s.x*tile+2, s.y*tile+2, tile-4, tile-4, 6, true, false);
+      }
+    }
+
+    function roundRect(ctx, x, y, w, h, r, fill, stroke){
+      if (typeof stroke === 'undefined') stroke = true;
+      if (typeof r === 'undefined') r = 5;
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+      if (fill) ctx.fill();
+      if (stroke) ctx.stroke();
+    }
+
+    function step(){
+      const head = {x:snake[0].x + dir.x, y:snake[0].y + dir.y};
+      // wrap around edges for fun (or collision?) -- we'll wrap
+      head.x = (head.x + cols) % cols;
+      head.y = (head.y + rows) % rows;
+
+      // collision with self
+      if(snake.some((s,i)=>i>0 && s.x===head.x && s.y===head.y)){
+        gameOver(); return;
+      }
+
+      // collision with obstacles
+      if(obstacles.some(o=>o.x===head.x && o.y===head.y)){
+        gameOver(); return;
+      }
+
+      snake.unshift(head);
+
+      // eat?
+      if(food && head.x===food.x && head.y===food.y){
+        score += (food.kind==='bootstrap')? 5 : 1;
+        if(food.kind==='bootstrap'){
+          // temporary speed boost
+          speed = Math.min(20, speed + 4);
+          setTimeout(()=>{ speed = Math.max(6, baseSpeed * parseFloat(difficultySelect.value)); }, 2500);
+        }
+        placeFood();
+      } else {
+        snake.pop();
+      }
+
+      // occasionally add obstacles as you grow
+      if(snake.length % 6 === 0 && obstacles.length < Math.min(30, Math.floor(snake.length/2) + 6)){
+        placeObstacles(obstacles.length + 1);
+      }
+
+      // update UI
+      document.getElementById('score').innerText = score;
+      document.getElementById('length').innerText = snake.length;
+      document.getElementById('speed').innerText = (speed/6).toFixed(2);
+      if(score > highScore){ highScore = score; document.getElementById('highScore').innerText = highScore; localStorage.setItem('zamaSnakeHigh', highScore); }
+
+      draw();
+    }
+
+    function gameOver(){
+      clearInterval(tickInterval);
+      alert('Game Over — final score: ' + score);
+    }
+
+    // keyboard
+    const keyMap = {
+      'ArrowUp':'U','ArrowDown':'D','ArrowLeft':'L','ArrowRight':'R',
+      'w':'U','s':'D','a':'L','d':'R'
+    };
+
+    document.addEventListener('keydown', e=>{
+      const k = keyMap[e.key] || keyMap[e.key.toLowerCase()];
+      if(!k) return;
+      if(k==='U' && dir.y!==1) dir={x:0,y:-1};
+      if(k==='D' && dir.y!==-1) dir={x:0,y:1};
+      if(k==='L' && dir.x!==1) dir={x:-1,y:0};
+      if(k==='R' && dir.x!==-1) dir={x:1,y:0};
+    });
+
+    document.getElementById('startBtn').addEventListener('click', ()=>{ startGame(); });
+    document.getElementById('pauseBtn').addEventListener('click', ()=>{ pauseGame(); });
+    const difficultySelect = document.getElementById('difficulty');
+    let baseSpeed = 6;
+
+    function startGame(){
+      // reset
+      snake = [{x: Math.floor(cols/2), y: Math.floor(rows/2)}];
+      dir = {x:1,y:0};
+      score = 0;
+      speed = baseSpeed * parseFloat(difficultySelect.value);
+      placeObstacles(6);
+      placeFood();
+      clearInterval(tickInterval);
+      tickInterval = setInterval(step, 1000 / speed);
+    }
+
+    function pauseGame(){
+      if(tickInterval){ clearInterval(tickInterval); tickInterval = null; document.getElementById('pauseBtn').innerText='Resume'; }
+      else { tickInterval = setInterval(step, 1000 / speed); document.getElementById('pauseBtn').innerText='Pause'; }
+    }
+
+    // update interval if speed changes due to boost
+    setInterval(()=>{
+      if(tickInterval){ clearInterval(tickInterval); tickInterval = setInterval(step, 1000 / speed); }
+    }, 120);
+
+    // initial UI
+    document.getElementById('shareBtn').addEventListener('click', ()=>{
+      const blob = new Blob([document.documentElement.outerHTML], {type:'text/html'});
+      const url = URL.createObjectURL(blob);
+      navigator.clipboard.writeText(url).then(()=>{ alert('Temporary embed-URL copied to clipboard (paste in your site to test).'); }).catch(()=>{ alert('Could not copy; open developer console and save file manually.'); });
+    });
+
+    // start once
+    startGame();
+  </script>
+</body>
+</html>
